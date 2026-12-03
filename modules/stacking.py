@@ -24,7 +24,7 @@ def create_stacking_model(model_names, search_results, random_state=42):
         cv=5,
         stack_method="predict_proba",
         passthrough=False,
-        n_jobs=-1
+        n_jobs=1
     )
 
 

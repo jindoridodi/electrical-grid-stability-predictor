@@ -4,6 +4,10 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.tree import DecisionTreeClassifier
 from sklearn.ensemble import RandomForestClassifier, GradientBoostingClassifier
 from sklearn.neural_network import MLPClassifier
+from sklearn.base import clone
+from sklearn.naive_bayes import GaussianNB
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.svm import SVC
 
 def build_models(random_state=42):
     models = {
@@ -88,4 +92,16 @@ def build_models(random_state=42):
         }
     }
 
+    models.update({
+        "svm_rbf": Pipeline([("scaler", StandardScaler()), ("model", SVC(probability=True, random_state=random_state))]),
+        "knn": Pipeline([("scaler", StandardScaler()), ("model", KNeighborsClassifier(n_jobs=1))]),
+        "gaussian_naive_bayes": Pipeline([("model", GaussianNB())]),
+        "small_mlp": clone(models["mlp_neural_network"]),
+    })
+    parameter_grids.update({
+        "svm_rbf": {"model__C": [1, 10], "model__gamma": ["scale", 0.1]},
+        "knn": {"model__n_neighbors": [5, 15], "model__weights": ["uniform", "distance"]},
+        "gaussian_naive_bayes": {"model__var_smoothing": [1e-9, 1e-6]},
+        "small_mlp": {"model__hidden_layer_sizes": [(8,), (16,)], "model__alpha": [0.0001, 0.001]},
+    })
     return models, parameter_grids
