@@ -1,3 +1,5 @@
+import pandas as pd
+
 from .benchmark import measure as measure_resources
 
 
