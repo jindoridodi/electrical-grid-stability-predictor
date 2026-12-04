@@ -1,7 +1,19 @@
 from .benchmark import measure as measure_resources
 
 
-def benchmark_clusters(X_dev, y_dev, X_test, y_test, RANDOM_STATE=42):
+def _load_emeans_factory():
+    try:
+        from faiss.contrib.e_means import NumpyEmeans
+    except ModuleNotFoundError as exc:
+        if exc.name not in {"faiss", "faiss.contrib", "faiss.contrib.e_means"}:
+            raise
+        raise RuntimeError(
+            "FAISS E-means source is not installed. Run the pinned E-means setup cell in the notebook."
+        ) from exc
+    return NumpyEmeans
+
+
+def benchmark_clusters(X_dev, y_dev, X_test, y_test, RANDOM_STATE=42, emmeans_factory=None):
     import pickle
     import numpy as np
     from sklearn.cluster import KMeans
@@ -9,27 +21,7 @@ def benchmark_clusters(X_dev, y_dev, X_test, y_test, RANDOM_STATE=42):
                                  adjusted_rand_score, pairwise_distances_argmin_min)
     from sklearn.preprocessing import StandardScaler
 
-    try:
-        from faiss.contrib.e_means import NumpyEmeans
-    except ModuleNotFoundError as exc:
-        if exc.name != "faiss.contrib.e_means":
-            raise
-        # Some FAISS wheels predate E-means; use its official Python source with the wheel.
-        import subprocess
-        import tempfile
-        from pathlib import Path
-        import faiss.contrib
-
-        faiss_source_dir = tempfile.TemporaryDirectory(prefix="faiss-emeans-")
-        subprocess.run(["git", "clone", "--depth", "1", "--filter=blob:none", "--sparse",
-                        "https://github.com/facebookresearch/faiss.git", faiss_source_dir.name], check=True)
-        subprocess.run(["git", "-C", faiss_source_dir.name, "sparse-checkout", "set",
-                        "faiss/contrib/e_means"], check=True)
-        revision = subprocess.check_output(["git", "-C", faiss_source_dir.name, "rev-parse", "HEAD"], text=True).strip()
-        print("FAISS E-means source revision:", revision)
-        faiss.contrib.__path__.append(str(Path(faiss_source_dir.name) / "faiss" / "contrib"))
-        from faiss.contrib.e_means import NumpyEmeans
-
+    NumpyEmeans = emmeans_factory or _load_emeans_factory()
 
     def fit_cluster_baseline(name):
         scaler = StandardScaler().fit(X_dev)

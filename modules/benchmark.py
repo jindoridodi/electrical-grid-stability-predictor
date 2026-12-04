@@ -15,7 +15,7 @@ from .stacking import create_stacking_model
 
 
 def measure(operation, interval=0.02):
-    """Measure wall time, process CPU time and sampled process RSS."""
+    """Measure wall time, process CPU time, average CPU cores, and peak RSS."""
     process = psutil.Process()
     peak = [process.memory_info().rss]
     stop = threading.Event()
@@ -33,10 +33,13 @@ def measure(operation, interval=0.02):
         stop.set()
         worker.join()
     peak[0] = max(peak[0], process.memory_info().rss)
+    wall_seconds = time.perf_counter() - wall_start
+    cpu_seconds = time.process_time() - cpu_start
     return result, {
-        "wall_s": time.perf_counter() - wall_start,
-        "cpu_s": time.process_time() - cpu_start,
-        "peak_process_rss_mib": peak[0] / 2**20,
+        "wall_seconds": wall_seconds,
+        "cpu_seconds": cpu_seconds,
+        "average_cpu_cores": cpu_seconds / wall_seconds if wall_seconds else 0.0,
+        "peak_rss_mib": peak[0] / 2**20,
     }
 
 
@@ -98,9 +101,10 @@ def benchmark_final(searches, top_names, X_dev, y_dev, X_test, y_test, seed=42,
             single = latency(X_test.iloc[:1])
             batch = latency(X_test.iloc[:1000])
             rows.append({"model": name, **metrics,
-                         "fit_wall_median_s": np.median([r["wall_s"] for r in measurements]),
-                         "fit_cpu_median_s": np.median([r["cpu_s"] for r in measurements]),
-                         "fit_peak_process_rss_max_mib": max(r["peak_process_rss_mib"] for r in measurements),
+                         "fit_wall_median_s": np.median([r["wall_seconds"] for r in measurements]),
+                         "fit_cpu_median_s": np.median([r["cpu_seconds"] for r in measurements]),
+                         "fit_avg_cpu_cores_median": np.median([r["average_cpu_cores"] for r in measurements]),
+                         "fit_peak_rss_max_mib": max(r["peak_rss_mib"] for r in measurements),
                          "single_ms_p10": single[0], "single_ms_median": single[1], "single_ms_p90": single[2],
                          "batch_1000_ms_p10": batch[0], "batch_1000_ms_median": batch[1], "batch_1000_ms_p90": batch[2],
                          "pickle_size_kib": len(pickle.dumps(model, protocol=pickle.HIGHEST_PROTOCOL)) / 1024})
