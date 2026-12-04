@@ -30,11 +30,11 @@ class PerformanceTarget:
 
 def select_cheapest_candidate(results, target=PerformanceTarget()):
     """Choose the qualifying candidate with the lowest measured CPU cost."""
-    prefix = "validation_" if "validation_accuracy" in results else ""
+    validation_prefix = "validation_" if "validation_accuracy" in results else ""
     qualified = results[
-        (results[f"{prefix}accuracy"] >= target.accuracy)
-        & (results[f"{prefix}unstable_recall"] >= target.unstable_recall)
-        & (results[f"{prefix}macro_f1"] >= target.macro_f1)
+        (results[f"{validation_prefix}accuracy"] >= target.accuracy)
+        & (results[f"{validation_prefix}unstable_recall"] >= target.unstable_recall)
+        & (results[f"{validation_prefix}macro_f1"] >= target.macro_f1)
     ]
     if qualified.empty:
         return None
@@ -70,6 +70,17 @@ def measure(operation, interval=0.02):
     }
 
 
+def combine_measurements(first, second):
+    wall_seconds = first["wall_seconds"] + second["wall_seconds"]
+    cpu_seconds = first["cpu_seconds"] + second["cpu_seconds"]
+    return {
+        "wall_seconds": wall_seconds,
+        "cpu_seconds": cpu_seconds,
+        "average_cpu_cores": cpu_seconds / wall_seconds if wall_seconds else 0.0,
+        "peak_rss_mib": max(first["peak_rss_mib"], second["peak_rss_mib"]),
+    }
+
+
 def search_candidates(models, grids, X_train, y_train, X_validation, y_validation, seed=42):
     searches, search_rows, validation_rows = {}, [], []
     cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=seed)
@@ -82,14 +93,7 @@ def search_candidates(models, grids, X_train, y_train, X_validation, y_validatio
             (metrics, _, _), validation_resources = measure(
                 lambda: evaluate_model(search.best_estimator_, X_validation, y_validation)
             )
-            resources = {
-                "wall_seconds": search_resources["wall_seconds"] + validation_resources["wall_seconds"],
-                "cpu_seconds": search_resources["cpu_seconds"] + validation_resources["cpu_seconds"],
-                "average_cpu_cores": (
-                    search_resources["cpu_seconds"] + validation_resources["cpu_seconds"]
-                ) / (search_resources["wall_seconds"] + validation_resources["wall_seconds"]),
-                "peak_rss_mib": max(search_resources["peak_rss_mib"], validation_resources["peak_rss_mib"]),
-            }
+            resources = combine_measurements(search_resources, validation_resources)
             searches[name] = search
             validation_rows.append({"model": name, "cv_macro_f1": search.best_score_, **metrics})
             search_rows.append({"model": name, "configurations": len(search.cv_results_["params"]),
@@ -107,11 +111,7 @@ def select_candidates(searches, validation, X_train, y_train, X_validation, y_va
         (metrics, _, _), validation_resources = measure(
             lambda: evaluate_model(stack, X_validation, y_validation)
         )
-        stack_resources = {
-            "wall_seconds": stack_fit_resources["wall_seconds"] + validation_resources["wall_seconds"],
-            "cpu_seconds": stack_fit_resources["cpu_seconds"] + validation_resources["cpu_seconds"],
-            "peak_rss_mib": max(stack_fit_resources["peak_rss_mib"], validation_resources["peak_rss_mib"]),
-        }
+        stack_resources = combine_measurements(stack_fit_resources, validation_resources)
     combined = pd.concat([validation, pd.DataFrame([{"model": "stacked_ensemble", **metrics}])], ignore_index=True)
     combined = combined.sort_values("macro_f1", ascending=False).reset_index(drop=True)
     return names, combined, combined.iloc[0]["model"], stack_resources
